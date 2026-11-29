@@ -800,18 +800,17 @@ svg {
         /* === INLINE EDITING (HOTZONE + JS 400MS DELAY) === */
         .edit-hotzone {
             position: fixed;
-            top: 0;
+            bottom: 0;
             left: 0;
-            width: 90px;
-            height: 90px;
+            width: 56px;
+            height: 56px;
             z-index: 10000;
-            cursor: pointer;
         }
 
         .edit-toggle {
             position: fixed;
-            top: 18px;
-            left: 18px;
+            bottom: 14px;
+            left: 16px;
             background: rgba(15, 22, 41, 0.94);
             border: 1px solid var(--gold);
             color: var(--gold);
@@ -3617,12 +3616,23 @@ svg {
         class InlineEditor {
             constructor() {
                 this.isActive = false;
-                this.storageKey = 'biometrics_wearables_deck_edits_v1';
-                this.editableSelector = 'h1, h2, h3, p, li > div, td, blockquote, .stat-numeral';
+                this.storageKey = 'biometrics_wearables_deck_edits_26_v3';
+                try { localStorage.removeItem('biometrics_wearables_deck_edits_v1'); } catch (_) {}
+                this.editableSelector = '.slide h1, .slide h2, .slide h3, .slide p, .slide li > div, .slide td, .slide blockquote';
                 this.saveBtn = document.getElementById('saveHtmlBtn');
                 this.toggleBtn = document.getElementById('editToggle');
+                this.assignKeys();
                 this.restoreSavedEdits();
                 this.setupCtrlS();
+            }
+
+            assignKeys() {
+                document.querySelectorAll('.slide').forEach((slide, sIdx) => {
+                    const st = slide.dataset.title || ('s' + sIdx);
+                    slide.querySelectorAll('h1, h2, h3, p, li > div, td, blockquote').forEach((el, eIdx) => {
+                        el.setAttribute('data-edit-key', `${st}__${eIdx}`);
+                    });
+                });
             }
 
             toggleEditMode() {
@@ -3630,13 +3640,16 @@ svg {
                 document.body.classList.toggle('editing-mode', this.isActive);
                 this.toggleBtn.classList.toggle('active', this.isActive);
                 this.saveBtn.style.display = this.isActive ? 'inline-block' : 'none';
-                document.querySelectorAll(this.editableSelector).forEach((el, idx) => {
+                document.querySelectorAll('[data-edit-key]').forEach((el) => {
                     if (this.isActive) {
                         el.setAttribute('contenteditable', 'true');
-                        el.setAttribute('data-editable', idx);
+                        el.setAttribute('data-editable', el.getAttribute('data-edit-key'));
                         if (!el.dataset.boundSave) {
                             el.dataset.boundSave = '1';
-                            el.addEventListener('input', () => this.persist());
+                            el.addEventListener('input', () => {
+                                el.dataset.dirty = '1';
+                                this.persist();
+                            });
                         }
                     } else {
                         el.removeAttribute('contenteditable');
@@ -3645,9 +3658,9 @@ svg {
             }
 
             persist() {
-                const map = {};
-                document.querySelectorAll('[data-editable]').forEach(el => {
-                    map[el.getAttribute('data-editable')] = el.innerHTML;
+                const map = JSON.parse(localStorage.getItem(this.storageKey) || '{}');
+                document.querySelectorAll('[data-edit-key][data-dirty="1"]').forEach(el => {
+                    map[el.getAttribute('data-edit-key')] = el.innerHTML;
                 });
                 localStorage.setItem(this.storageKey, JSON.stringify(map));
             }
@@ -3657,8 +3670,12 @@ svg {
                     const raw = localStorage.getItem(this.storageKey);
                     if (!raw) return;
                     const map = JSON.parse(raw);
-                    document.querySelectorAll(this.editableSelector).forEach((el, idx) => {
-                        if (map[String(idx)] !== undefined) el.innerHTML = map[String(idx)];
+                    document.querySelectorAll('[data-edit-key]').forEach((el) => {
+                        const k = el.getAttribute('data-edit-key');
+                        if (map[k] !== undefined) {
+                            el.innerHTML = map[k];
+                            el.dataset.dirty = '1';
+                        }
                     });
                 } catch (_) {}
             }
@@ -3667,8 +3684,10 @@ svg {
                 document.addEventListener('keydown', (e) => {
                     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
                         e.preventDefault();
-                        this.persist();
-                        this.showToast('تم حفظ التعديلات في المتصفح (ولتنزيل نسخة اضغط حفظ HTML)');
+                        if (this.isActive) {
+                            this.persist();
+                            this.showToast('تم حفظ التعديلات في المتصفح (ولتنزيل نسخة اضغط حفظ HTML)');
+                        }
                     }
                 });
             }
@@ -3708,7 +3727,6 @@ svg {
         editToggle.addEventListener('mouseleave', () => {
             hideTimeout = setTimeout(() => { if (!editor.isActive) editToggle.classList.remove('show'); }, 400);
         });
-        hotzone.addEventListener('click', () => editor.toggleEditMode());
         document.addEventListener('keydown', (e) => {
             if (e.target.getAttribute('contenteditable') || e.target.isContentEditable) return;
             if (e.code === 'KeyE') {
